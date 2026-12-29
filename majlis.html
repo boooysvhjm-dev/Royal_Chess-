@@ -119,6 +119,17 @@ input[type=range]{min-height:30px;width:150px;accent-color:var(--gold);box-shado
 .verified{width:1.05em;height:1.05em;vertical-align:-.15em;margin-inline-start:5px;filter:drop-shadow(0 0 5px #f3c96a99)}
 .verified .seal{fill:url(#au)}.verified .tick{fill:none;stroke:#221a0b;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .role{color:var(--gold);font-size:12px;font-weight:600;line-height:1.3}
+
+/* fit the phone screen */
+html,body{overscroll-behavior:none;position:fixed;inset:0;width:100%}
+.screen{overscroll-behavior:contain;padding-top:calc(14px + env(safe-area-inset-top));padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+.screen.home{gap:9px;padding-left:16px;padding-right:16px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.screen.home>*{flex-shrink:0}
+.screen.home>.btn{min-height:42px}
+.screen.home>.hero{flex:1 1 0;min-height:66px;padding:6px 14px;line-height:1.45}
+.screen.home>.hero.main{flex-grow:1.35;min-height:80px}
+.screen.home>.hero svg.emblem{height:96%;width:auto;aspect-ratio:1;max-height:112px;bottom:-6px;left:0}
+.screen.home .tile{padding:8px 2px;gap:2px}
 </style>
 <link rel="manifest" href="majlis.webmanifest">
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("majlis-sw.js").catch(function(){});</script>
@@ -618,6 +629,7 @@ login(el){authForm(el,false)},
 register(el){authForm(el,true)},
 home(el){
   const h=history_(),wins=h.filter(x=>x.result==='win').length,saved=user&&store.get('room:'+user.uid,null);
+  el.classList.add('home');
   el.innerHTML=`<div class="top">${crest(profile.crest)}<div style="flex:1"><h3>${esc(profile.name)}${badge(user&&user.uid)}</h3>${roleLine(user&&user.uid)}<div class="label">${h.length} مباراة · ${wins} فوز</div></div>
    <button class="round" data-go="settings" aria-label="الإعدادات">${icon('gear')}</button></div>
   ${notice?`<div class="card" style="border-color:var(--gold)">${esc(notice)}</div>`:''}${maintenance?'<div class="card">اللعب أونلاين متوقف مؤقتًا للصيانة</div>':''}${isAdmin?'<button class="btn ghost" data-go="admin">لوحة التحكم</button>':''}
