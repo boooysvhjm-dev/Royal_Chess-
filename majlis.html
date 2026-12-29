@@ -558,7 +558,8 @@ share:'M12 15V3M8 7l4-4 4 4M5 12v9h14v-9',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7
 const icon=n=>`<svg class="ic" viewBox="0 0 24 24"><path d="${ICONS[n]}"/></svg>`;
 const emblem=(n,c='emblem')=>`<svg class="${c}" viewBox="0 0 100 100"><use href="#${n}"/></svg>`;
 const CRESTS=['knight','crown','tower','star'];
-const crest=(n,c='',id)=>id&&typeof staff!=='undefined'&&staff.owner===id?`<div class="crest photo ${c}"></div>`:`<div class="crest ${c}"><svg viewBox="0 0 100 100"><use href="#${CRESTS.includes(n)?n:'knight'}"/></svg></div>`;
+const AV={a1:['#9fb7d9','M62 12C38 14 24 32 24 52s18 36 38 36c10 0 18-3 24-9-26 3-42-10-42-29s8-30 18-38z'],a2:['#8fb39b','M50 8l34 12v26c0 24-16 38-34 46-18-8-34-22-34-46V20z'],a3:['#e08a4a','M52 6c4 22 28 28 28 54 0 18-13 32-30 32S20 79 20 62c0-14 10-22 14-32 4 10 8 12 12 12 6-10 2-22 6-36z'],a4:['#e8d25a','M58 6L22 56h22l-8 38 42-54H54z'],a5:['#f0b243','M50 30a20 20 0 110 40 20 20 0 010-40zM46 4h8v18h-8zM46 78h8v18h-8zM4 46h18v8H4zM78 46h18v8H78zM15 21l6-6 13 13-6 6zM66 72l6-6 13 13-6 6zM15 79l13-13 6 6-13 13zM66 28l13-13 6 6-13 13z'],a6:['#6fd0d8','M28 16h44l20 24-42 48L8 40z'],a7:['#d9c9a0','M50 30c8-14 24-20 44-18-6 6-8 10-8 16l8 2-14 8 6 6-18 4-8 14 8 22-18-10-18 10 8-22-8-14-18-4 6-6-14-8 8-2c0-6-2-10-8-16 20-2 36 4 44 18z'],a8:['#f3d26a','M10 30l22 18 18-36 18 36 22-18-10 48H20zM20 84h60v9H20zM50 50l8 10-8 10-8-10z']};
+const crest=(n,c='',id)=>id&&typeof staff!=='undefined'&&staff.owner===id?`<div class="crest photo ${c}"></div>`:AV[n]?`<div class="crest ${c}" style="border-color:${AV[n][0]}"><svg viewBox="0 0 100 100" style="fill:${AV[n][0]}"><path d="${AV[n][1]}"/></svg></div>`:`<div class="crest ${c}"><svg viewBox="0 0 100 100"><use href="#${CRESTS.includes(n)?n:'knight'}"/></svg></div>`;
 const GLYPH={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
 const TIMES=[{l:'بلا وقت',m:0,i:0},{l:'3+2',m:3,i:2},{l:'5 د',m:5,i:0},{l:'10 د',m:10,i:0},{l:'15+10',m:15,i:10}];
 const LEVELS=['سهل','متوسط','صعب'];
@@ -672,9 +673,9 @@ function saveProfile(){store.set('profile:'+uid(),profile);if(user&&db){db.ref(`
 async function loadUser(){
   profile=store.get('profile:'+user.uid,{name:user.email.split('@')[0].slice(0,20),crest:'knight'});
   try{
-    const v=(await db.ref('users/'+user.uid).once('value')).val()||{};
+    const v=(await soon(db.ref('users/'+user.uid).once('value'))).val()||{};
     if(v.profile)profile=v.profile;else saveProfile();
-    if(v.history)store.set('history:'+uid(),Object.values(v.history).sort((a,b)=>b.at-a.at).slice(0,100));
+    if(v.history){const local=store.get('ownerId',null)===user.uid?history_().filter(x=>x.result==='loss'&&!v.history[x.id]):[];store.set('history:'+uid(),[...Object.values(v.history),...local].sort((a,b)=>b.at-a.at).slice(0,100))}
   }catch(e){toast('تعذر تحميل بيانات الحساب')}
 }
 
@@ -684,7 +685,10 @@ splash(el){
   el.classList.add('center');
   el.innerHTML=`<div class="orb">${emblem('knight')}</div><h1 class="brand">المجلس الملكي</h1><p class="sub">شطرنج يليق بالملوك</p>
   <button class="btn primary" id="enter">ادخل المجلس</button>`;
-  $('#enter',el).onclick=()=>{sfx.select();go(user?'home':'login')};
+  $('#enter',el).onclick=e=>{sfx.select();const b=e.currentTarget;
+    const enter=()=>{if(screenName!=='splash')return;go(user||!navigator.onLine?'home':'login');if(!navigator.onLine)offlinePrompt()};
+    if(authReady||!window.firebase||!navigator.onLine)return enter();
+    b.disabled=true;b.textContent='جار استرجاع حسابك...';authWait=enter;setTimeout(()=>{if(authWait){authWait=null;enter()}},8000)};
 },
 login(el){authForm(el,false)},
 register(el){authForm(el,true)},
@@ -790,7 +794,8 @@ function authForm(el,reg){
     auth.sendPasswordResetEmail(mail).then(()=>msg('إن كان البريد مسجلًا فسيصلك رابط التغيير. ويمكنك أيضًا إنشاء حساب ببريد آخر')).catch(fail)};
   $('#guest',el).onclick=()=>go('home');
 }
-let pendingName='';
+let pendingName='',authReady=false,authWait=null;
+const soon=(p,ms=6000)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),ms))]);
 async function busy(btn,fn){if(btn.disabled)return;btn.disabled=true;try{await fn()}catch(e){toast(e.message)}btn.disabled=false}
 function online(){
   if(banned){go('banned');return false}
@@ -849,11 +854,11 @@ const parse=(s,t)=>{const [f,to,p]=t.split('@')[0].split('-');return legal(s).fi
 const cur=()=>game.hist[game.hist.length-1];
 function gameScreen(el){
   el.classList.add('game');
-  const g=game,replay=g.mode==='replay',ai=g.mode==='ai';
+  const g=game,replay=g.mode==='replay',ai=g.mode==='ai'||g.mode==='local';
   const bar=(id,ic,l)=>`<button id="${id}">${icon(ic)}<span>${l}</span></button>`;
   el.innerHTML=`<div class="card player" id="pTop"></div><div class="stage"><canvas aria-label="لوحة الشطرنج"></canvas>${[...'abcdefgh','8','7','6','5','4','3','2','1'].map(c=>`<span class="coord" ${cfg.coords?'':'hidden'}>${c}</span>`).join('')}</div>
   <div class="status" id="status" role="status"></div><div class="card player" id="pBot"></div>
-  <div class="bar">${g.mode==='watch'?'':replay?bar('prev','next','السابقة')+bar('next','prev','التالية'):(ai?bar('undo','undo','تراجع'):'')+bar('resign','flag','استسلام')}${g.mode==='net'?bar('talk','chat','دردشة'):''}${bar('view','cube','المنظور')}${bar('style','palette','الشكل')}${bar('snd',cfg.sound?'sound':'mute','الصوت')}${bar('exit','back','خروج')}</div>`;
+  <div class="bar">${g.mode==='watch'?'':replay?bar('prev','next','السابقة')+bar('next','prev','التالية'):(ai?bar('undo','undo','تراجع'):'')+(g.mode==='local'?'':bar('resign','flag','استسلام'))}${g.mode==='net'?bar('talk','chat','دردشة'):''}${bar('view','cube','المنظور')}${bar('style','palette','الشكل')}${bar('snd',cfg.sound?'sound':'mute','الصوت')}${bar('exit','back','خروج')}</div>`;
   board=new Board3D($('canvas',el),tap);
   if(!board.ok){$('.stage',el).innerHTML='<p class="sub">جهازك لا يدعم العرض ثلاثي الأبعاد (WebGL)</p>'}
   else{board.labels=$$('.coord',el);board.effects=cfg.effects;board.view(g.view,g.side==='b',true)}
@@ -866,10 +871,10 @@ function gameScreen(el){
     $('#prev',el).onclick=()=>{if(g.ply){g.ply--;g.hist.pop();g.moves.pop();board.set(cur().b);refresh()}};
     $('#next',el).onclick=()=>{if(g.ply<g.all.length){const m=parse(cur(),g.all[g.ply]);if(m){g.ply++;advance(m)}}};
   }else if(g.mode!=='watch'){
-    $('#resign',el).onclick=()=>{if(!g.over&&!(g.mode==='net'&&!g.ready))modal('<h2>الاستسلام؟</h2><p>ستُحتسب المباراة خسارة.</p><button class="btn primary" data-do="y">نعم، أستسلم</button><button class="link" data-do="n">أكمل اللعب</button>',
+    if(g.mode!=='local')$('#resign',el).onclick=()=>{if(!g.over&&!(g.mode==='net'&&!g.ready))modal('<h2>الاستسلام؟</h2><p>ستُحتسب المباراة خسارة.</p><button class="btn primary" data-do="y">نعم، أستسلم</button><button class="link" data-do="n">أكمل اللعب</button>',
       {y(){if(g.over)return;if(g.mode==='net')g.ref.child('left').set(user.uid).catch(()=>toast('تعذر الإرسال'));else finish(g.side==='w'?'b':'w','استسلام')},n(){}})};
     if(ai)$('#undo',el).onclick=()=>{if(g.over)return;clearTimeout(aiTimer);
-      do{if(g.moves.length){g.hist.pop();g.moves.pop();g.stamps.pop()}}while(g.moves.length&&cur().turn!==g.side);g.sel=-1;board.set(cur().b);refresh()};
+      do{if(g.moves.length){g.hist.pop();g.moves.pop();g.stamps.pop()}}while(g.mode!=='local'&&g.moves.length&&cur().turn!==g.side);g.sel=-1;board.set(cur().b);refresh()};
   }
   refresh();ticker=setInterval(clocks,200);
 }
@@ -877,7 +882,7 @@ function askExit(){
   const g=game;
   if(g.mode==='watch')return go('live');
   if(g.mode==='replay')return go(g.back||'history');
-  if(g.over||!g.moves.length&&g.mode==='ai')return go('home');
+  if(g.over||!g.moves.length&&(g.mode==='ai'||g.mode==='local'))return go('home');
   modal(`<h2>مغادرة المباراة؟</h2><p>${g.mode==='net'?'المغادرة تعني الاستسلام.':'لن تُحفظ هذه المباراة.'}</p><button class="btn primary" data-do="y">غادر</button><button class="link" data-do="n">أكمل اللعب</button>`,
    {y(){if(g.mode==='net'&&!g.over){g.ref.child('left').set(user.uid).catch(()=>{});finish(g.side==='w'?'b':'w','استسلام',true)}go('home')},n(){}});
 }
@@ -902,14 +907,15 @@ function clocks(){
 }
 function playerCard(el,side){
   const g=game,mine=side===g.side;let name,cr;
-  if(g.mode==='ai'){name=mine?profile.name:'الكمبيوتر · '+LEVELS[cfg.level-1];cr=mine?profile.crest:'tower'}
+  if(g.mode==='local'){name=side==='w'?'لاعب الأبيض':'لاعب الأسود';cr=side==='w'?'crown':'tower'}
+  else if(g.mode==='ai'){name=mine?profile.name:'الكمبيوتر · '+LEVELS[cfg.level-1];cr=mine?profile.crest:'tower'}
   else if(g.mode==='replay'){name=mine?profile.name:g.entry.opp;cr=mine?profile.crest:'tower'}
   else{const n=g.names[side];name=n?n.name:'بانتظار الخصم';cr=n?n.crest:'star'}
   const full={p:8,n:2,b:2,r:2,q:1},have={p:0,n:0,b:0,r:0,q:0};
   for(const p of cur().b)if(p&&(p===p.toUpperCase())!==(side==='w')&&p.toLowerCase()!=='k')have[p.toLowerCase()]++;
   const taken=Object.keys(full).map(k=>GLYPH[k].repeat(Math.max(0,full[k]-have[k]))).join('')+'\uFE0E';
   el.classList.toggle('turn',!g.over&&cur().turn===side);
-  const id=g.mode==='net'||g.mode==='watch'?g.ids&&g.ids[side]:mine&&g.mode!=='replay'?user&&user.uid:null;
+  const id=g.mode==='net'||g.mode==='watch'?g.ids&&g.ids[side]:mine&&g.mode!=='replay'&&g.mode!=='local'?user&&user.uid:null;
   el.innerHTML=`${crest(cr,'',id)}<div class="who"><b>${esc(name)}${badge(id)}</b>${roleLine(id)}<span class="label">${side==='w'?'الأبيض':'الأسود'}${g.mode==='net'?' · غرفة '+g.code:''}</span><div class="taken">${taken}</div></div>${g.mode==='replay'?'':`<div class="clock" data-s="${side}"><span></span><i></i></div>`}`;
 }
 function refresh(){
@@ -918,7 +924,7 @@ function refresh(){
   const check=inCheck(s,s.turn)?s.b.indexOf(s.turn==='w'?'K':'k'):-1;
   board.marks({sel:g.sel,targets:cfg.hints&&g.sel>=0?legal(s).filter(m=>m.f===g.sel).map(m=>m.t):[],last:last?[last.f,last.t]:[],check});
   $('#status').textContent=g.mode==='replay'?`النقلة ${g.ply} من ${g.all.length}${g.ply===g.all.length?' — '+g.entry.reason:''}`:
-    g.over?g.over.reason:g.mode==='watch'?'مشاهدة مباشرة · دور '+(s.turn==='w'?'الأبيض':'الأسود'):g.mode==='net'&&!g.ready?'بانتظار الخصم':(s.turn===g.side?'دورك':'دور الخصم')+(check>=0?' · كش!':'');
+    g.over?g.over.reason:g.mode==='watch'?'مشاهدة مباشرة · دور '+(s.turn==='w'?'الأبيض':'الأسود'):g.mode==='net'&&!g.ready?'بانتظار الخصم':(g.mode==='local'?'دور '+(s.turn==='w'?'الأبيض':'الأسود'):s.turn===g.side?'دورك':'دور الخصم')+(check>=0?' · كش!':'');
   clocks();
 }
 function advance(m,stamp){
@@ -927,7 +933,7 @@ function advance(m,stamp){
   board.set(cur().b,m);
   const pan=((m.t&7)-3.5)/4.5*(g.side==='b'?-1:1);cap?sfx.capture(pan):sfx.move(pan);if(inCheck(cur(),cur().turn))sfx.check();
   refresh();
-  if(cap&&g.mode!=='replay'&&g.mode!=='watch'&&prev.turn!==g.side)lostPiece();
+  if(cap&&g.mode!=='local'&&g.mode!=='replay'&&g.mode!=='watch'&&prev.turn!==g.side)lostPiece();
 }
 function lostPiece(){
   if(cfg.vibrate&&navigator.vibrate)navigator.vibrate([90,50,140]);
@@ -935,7 +941,8 @@ function lostPiece(){
 }
 function styleModal(){
   modal(`<h2>شكل الشطرنج</h2>${chips('theme',THEMES.map(t=>t.name),cfg.theme)}${chips('shape',SHAPES,cfg.shape)}<button class="btn primary" data-do="ok">تم</button>`,{ok(){}});
-  bindChips($('#modal'),(n,v)=>{cfg[n]=v;saveCfg();board.style(cfg.theme,cfg.shape)});
+  bindChips($('#modal'),(n,v)=>{if(n==='theme'&&skinLocked(v))return toast('اشترِ هذا اللون من المتجر');cfg[n]=v;saveCfg();board.style(cfg.theme,cfg.shape)});
+  $$('#modal [data-chips="theme"] .chip').forEach((b,i)=>{if(skinLocked(i))b.textContent='🔒 '+b.textContent});
 }
 function checkEnd(){
   const s=cur(),r=result(game.hist);if(!r)return false;
@@ -958,12 +965,12 @@ function think(){
 }
 function tap(sq){
   const g=game;
-  if(g.over||g.mode==='replay'||g.mode==='watch'||cur().turn!==g.side||(g.mode==='net'&&(!g.ready||g.sending)))return;
+  if(g.over||g.mode==='replay'||g.mode==='watch'||(g.mode!=='local'&&cur().turn!==g.side)||(g.mode==='net'&&(!g.ready||g.sending)))return;
   const ms=legal(cur()).filter(m=>m.f===g.sel&&m.t===sq);
   if(ms.length){
     const play=m=>{
       if(game!==g||g.over||!legal(cur()).some(x=>token(x)===token(m)))return;
-      if(g.mode==='ai'){advance(m);if(!checkEnd())think();return}
+      if(g.mode==='ai'||g.mode==='local'){advance(m);if(!checkEnd())think();return}
       g.sending=true;const list=(g.raw?g.raw+',':'')+token(m)+'@'+now();
       g.ref.child('moves').set(list).catch(()=>toast('تعذر إرسال النقلة')).then(()=>{g.sending=false});
     };
@@ -995,6 +1002,7 @@ function watch(first){
       const open=!g.over&&v.ww!==false&&v.bw!==false;
       if(open!==g.listed){g.listed=open;const l=db.ref('live/'+g.code);(open?l.set({w:v.wn,b:v.bn,wi:v.w,bi:v.b,at:v.start}):l.remove()).catch(()=>{})}
     }
+    if(g.mode==='net')rematchAsk(g,v.rematch);
     if(g.mode==='watch'&&(v.ww===false||v.bw===false))return closed();
     refresh();
   };
@@ -1005,18 +1013,20 @@ function finish(winner,reason,quiet){
   const g=game;if(g.over)return;
   g.over={winner,reason,at:now()};g.sel=-1;clearTimeout(aiTimer);
   if(g.mode==='watch'){if(!quiet)refresh();return}
+  if(g.mode==='local'){sfx.end(!!winner);if(quiet)return;refresh();
+    setTimeout(()=>{if(game===g&&screenName==='game')modal(`${emblem('crown')}<h2>${!winner?'تعادل':winner==='w'?'فاز الأبيض':'فاز الأسود'}</h2><p>${esc(reason)}</p><button class="btn primary" data-do="again">إعادة المباراة</button><button class="btn ghost" data-do="home">العودة إلى المجلس</button><button class="link" data-do="see">تأمل اللوحة</button>`,{again:startLocal,home:()=>go('home'),see(){}})},800);return}
   if(g.mode==='net')db.ref('live/'+g.code).remove().catch(()=>{});
   const res=!winner?'draw':winner===g.side?'win':'loss';
   const opp=g.mode==='ai'?'الكمبيوتر · '+LEVELS[cfg.level-1]:(g.names[g.side==='w'?'b':'w']||{}).name||'خصم';
   record({id:g.mode==='net'?g.code+'-'+g.t0:'ai-'+Date.now(),at:Date.now(),result:res,reason,opp,side:g.side,moves:g.moves.map(token).join(',')});
-  if(g.mode==='net')store.set('room:'+user.uid,null);
+  if(g.mode==='net'){store.set('room:'+user.uid,null);if(g.moves.length>=10)earn(res)}
   sfx.end(res==='win');
   if(quiet)return;
   refresh();
   setTimeout(()=>{if(game!==g||screenName!=='game')return;
     modal(`${emblem(res==='win'?'crown':res==='loss'?'knight':'star')}<h2>${res==='win'?'انتصار ملكي':res==='loss'?'هُزمت هذه المرة':'تعادل'}</h2><p>${esc(reason)}</p>
-    ${g.mode==='ai'?'<button class="btn primary" data-do="again">مباراة جديدة</button>':''}<button class="btn ghost" data-do="home">العودة إلى المجلس</button><button class="link" data-do="see">تأمل اللوحة</button>`,
-    {again:()=>startGame({mode:'ai',tc:g.tc}),home:()=>go('home'),see(){}});},800);
+    ${g.mode==='ai'?'<button class="btn primary" data-do="again">مباراة جديدة</button>':g.mode==='net'?'<button class="btn primary" data-do="re">إعادة المباراة</button>':''}<button class="btn ghost" data-do="home">العودة إلى المجلس</button><button class="link" data-do="see">تأمل اللوحة</button>`,
+    {again:()=>startGame({mode:'ai',tc:g.tc}),re:()=>rematch(g),home:()=>go('home'),see(){}});},800);
 }
 
 /* ---------- friends & chat ---------- */
@@ -1048,7 +1058,9 @@ function matchChat(el){
   const g=game,btn=$('#talk',el);
   el.insertAdjacentHTML('beforeend',`<div class="card" id="sheet" hidden><div class="row"><h3 class="grow">دردشة المباراة</h3><button class="small" id="mute">كتم الخصم</button><button class="small" id="rep">إبلاغ</button><button class="small" id="shut">إغلاق</button></div></div>`);
   const sheet=$('#sheet',el);
-  offs.push(chatUI(sheet,db.ref(`roomchat/${g.code}`),()=>{if(sheet.hidden){btn.classList.add('new');sfx.select()}}));
+  offs.push(chatUI(sheet,db.ref(`roomchat/${g.code}`),m=>{if(sheet.hidden){btn.classList.add('new');sfx.select();toast(m.t)}}));
+  $('.send',sheet).insertAdjacentHTML('beforebegin',`<div class="chips">${QUICK.map(q=>`<button type="button" class="chip" style="flex:0 1 auto;padding:0 10px;min-height:36px">${q}</button>`).join('')}</div>`);
+  $$('.chips .chip',sheet).forEach(b=>b.onclick=()=>db.ref(`roomchat/${g.code}`).push().set({f:user.uid,n:profile.name,t:b.textContent,at:now()}).catch(()=>toast('تعذر الإرسال')));
   btn.onclick=()=>{sheet.hidden=!sheet.hidden;btn.classList.remove('new')};
   $('#shut',el).onclick=()=>sheet.hidden=true;
   $('#rep',el).onclick=()=>{const s=g.side==='w'?'b':'w';if(!g.ids||!g.ids[s])return;report(g.ids[s],g.names[s].name,'غرفة '+g.code+'\n'+$$('.bubble:not(.me)',sheet).slice(-5).map(b=>b.textContent).join('\n'))};
@@ -1095,7 +1107,7 @@ SCREENS.chat=(el,p)=>{
   el.innerHTML=`${header(esc(p.name)+badge(p.id),'friends')}<div class="bar"><button id="play">تحدَّه الآن</button><button id="del">حذف الصديق</button><button id="rep">إبلاغ</button></div>`;
   offs.push(chatUI(el,ref));
   $('#play',el).onclick=e=>busy(e.currentTarget,async()=>{const code=await makeRoom(TIMES[cfg.time]);
-    await ref.push().set({f:me,t:'دعوة للعب · رمز الغرفة '+code,at:now()});hostWait(code);go('room',code)});
+    await ref.push().set({f:me,n:profile.name,t:'دعوة للعب · رمز الغرفة '+code,at:now()});hostWait(code);go('room',code)});
   $('#rep',el).onclick=()=>report(p.id,p.name,'محادثة خاصة\n'+$$('.bubble:not(.me)',el).slice(-5).map(b=>b.textContent).join('\n'));
   $('#del',el).onclick=()=>modal('<h2>حذف الصديق؟</h2><button class="btn primary" data-do="y">حذف</button><button class="link" data-do="n">إلغاء</button>',
     {y:async()=>{await db.ref().update({[`friends/${me}/${p.id}`]:null,[`friends/${p.id}/${me}`]:null});go('friends')},n(){}});
@@ -1132,12 +1144,15 @@ if(window.firebase&&window.FIREBASE_CONFIG){
   auth.onAuthStateChanged(async u=>{
     const was=user;user=u;
     if(!u)stopSession();
+    authReady=true;
     if(u){
+      profile=store.get('profile:'+u.uid,{name:u.email.split('@')[0].slice(0,20),crest:'knight'});
+      if(authWait){const f=authWait;authWait=null;f()}else if(['login','register'].includes(screenName))go('home');
       await loadUser();
       if(pendingName){profile.name=pendingName;pendingName='';saveProfile()}
       await startSession();
-      if(banned)go('banned');else if(['login','register','home'].includes(screenName))go('home');
-    }else{profile=store.get('profile:guest',{name:'ضيف',crest:'knight'});if(was)go('login')}
+      if(banned)go('banned');else if(screenName==='home')go('home');
+    }else{profile=store.get('profile:guest',{name:'ضيف',crest:'knight'});if(authWait){const f=authWait;authWait=null;f()}else if(was)go('login')}
   });
 }
 </script>
@@ -1241,6 +1256,303 @@ SCREENS.admin=async el=>{
   bindChips(el,(n,v)=>{adminTab=v;reload()});
   reload();
 };
+</script>
+<script>
+/* ---------- التحديث: الإضافات الجديدة ---------- */
+const cachedOwner=store.get('ownerId',null);
+if(cachedOwner)staff.owner=cachedOwner;
+const ownerPhotoStyle=document.head.appendChild(document.createElement('style'));
+let noticeImg='',payInfo='',wallet={},friendOffs=[];
+const safeImg=s=>typeof s==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s)?s:'';
+function setOwnerPhoto(data){
+  const d=safeImg(data);
+  ownerPhotoStyle.textContent=d?`.crest.photo{background:url(${d}) center/cover no-repeat}.crest.photo.big{width:104px;height:104px;aspect-ratio:1;border-radius:50%;background-size:cover}`:'';
+}
+setOwnerPhoto(store.get('ownerPhoto',''));
+function shrinkTo(file,max,q,square){
+  return new Promise((ok,fail)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{
+      const c=document.createElement('canvas'),x=c.getContext('2d');
+      if(square){const s=Math.min(img.width,img.height);c.width=c.height=max;x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,max,max)}
+      else{const k=Math.min(1,max/Math.max(img.width,img.height));c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);x.drawImage(img,0,0,c.width,c.height)}
+      URL.revokeObjectURL(url);const out=c.toDataURL('image/jpeg',q);
+      out.length>400000?fail():ok(out);
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);fail()};img.src=url;
+  });
+}
+function pickImage(done,max=800,q=.65,square){
+  const i=document.createElement('input');i.type='file';i.accept='image/*';
+  i.onchange=async()=>{const f=i.files[0];if(!f)return;try{done(await shrinkTo(f,max,q,square))}catch(e){toast('تعذّر فتح هذه الصورة أو أنها كبيرة جدًا')}};
+  i.click();
+}
+
+/* ---------- المتجر والمجوهرات ---------- */
+const PRICE={a1:100,a2:100,a3:300,a4:300,a5:700,a6:700,a7:1500,a8:1500,t4:300,t5:700,t6:1500,t7:3000};
+const SKINS=[
+ {id:'t4',name:'الفضي',light:[.80,.82,.86],lv:[.55,.58,.64],dark:[.20,.22,.27],dv:[.38,.42,.50],frame:[.10,.11,.13],fv:[.30,.32,.38],metal:[.85,.87,.92],w:[.93,.94,.97],wv:[.66,.70,.78],b:[.14,.16,.20],bv:[.34,.38,.46]},
+ {id:'t5',name:'الزمرد',light:[.82,.86,.76],lv:[.56,.66,.50],dark:[.03,.25,.16],dv:[.10,.48,.32],frame:[.04,.10,.07],fv:[.08,.26,.18],metal:[.82,.66,.30],w:[.92,.90,.80],wv:[.72,.70,.55],b:[.02,.18,.11],bv:[.07,.40,.26]},
+ {id:'t6',name:'الذهبي',light:[.90,.80,.55],lv:[.70,.56,.30],dark:[.22,.15,.06],dv:[.42,.30,.12],frame:[.12,.08,.03],fv:[.34,.24,.09],metal:[.95,.74,.30],w:[.96,.80,.42],wv:[.80,.60,.24],b:[.12,.09,.06],bv:[.40,.28,.10]},
+ {id:'t7',name:'الملوكي الأرجواني',light:[.84,.78,.90],lv:[.62,.52,.74],dark:[.20,.06,.30],dv:[.42,.16,.58],frame:[.09,.03,.14],fv:[.24,.09,.36],metal:[.95,.78,.36],w:[.98,.88,.62],wv:[.82,.66,.34],b:[.22,.03,.34],bv:[.50,.14,.68]}
+];
+SKINS.forEach(s=>THEMES.push(s));
+const AVATAR_NAMES={a1:'القمر',a2:'الدرع',a3:'اللهب',a4:'البرق',a5:'الشمس',a6:'الجوهرة',a7:'النسر',a8:'التاج المرصّع'};
+const isBoss=()=>!!user&&staff.owner===user.uid;
+const gems=()=>(wallet.granted||0)+(wallet.earned||0)-(wallet.spent||0);
+const gemText=()=>isBoss()?'∞':String(gems());
+const owns=id=>isBoss()||!!(wallet.items&&wallet.items[id]);
+const skinId=i=>i>=4?SKINS[i-4]&&SKINS[i-4].id:null;
+const skinLocked=i=>!!skinId(i)&&!owns(skinId(i));
+async function buy(id){
+  if(owns(id))return true;
+  if(!user||!db){toast('سجّل الدخول للشراء');return false}
+  if(gems()<PRICE[id]){toast('مجوهراتك لا تكفي');return false}
+  try{await db.ref('wallet/'+user.uid).update({spent:(wallet.spent||0)+PRICE[id],last:id,['items/'+id]:true});toast('تم الشراء 💎');return true}
+  catch(e){toast('رفض الخادم العملية');return false}
+}
+function earn(result){
+  if(!user||!db||isBoss())return;
+  const n={win:50,draw:20,loss:10}[result];
+  db.ref('wallet/'+user.uid).update({earned:(wallet.earned||0)+n,earnedAt:firebase.database.ServerValue.TIMESTAMP}).then(()=>toast('+'+n+' 💎')).catch(()=>{});
+}
+SCREENS.shop=el=>{
+  const card=(id,preview,name,action)=>`<div class="card" style="text-align:center;display:grid;gap:6px;justify-items:center">${preview}<b>${name}</b><button class="small" data-item="${id}">${action}</button></div>`;
+  const draw=()=>{
+    const rgb=c=>`rgb(${c.map(v=>Math.round(v*255)).join(',')})`;
+    el.innerHTML=`${header('المتجر')}<div class="card" style="text-align:center"><div class="label">رصيدك</div><b class="kufi" style="font-size:34px;color:var(--gold2)">${gemText()} 💎</b>
+    <p class="label">تربح من المباريات عبر الإنترنت: الفوز 50 · التعادل 20 · الخسارة 10</p><button class="btn primary" id="charge" style="width:100%">شحن المجوهرات</button></div>
+    <h3>صور الملف الشخصي</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${Object.keys(AVATAR_NAMES).map(id=>card(id,crest(id),AVATAR_NAMES[id],profile.crest===id?'مستعملة ✓':owns(id)?'استعمال':PRICE[id]+' 💎')).join('')}</div>
+    <h3>ألوان اللوحة والقطع</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${SKINS.map((s,i)=>card(s.id,`<div style="display:flex;gap:4px;font-size:34px"><span style="color:${rgb(s.w)}">♛</span><span style="color:${rgb(s.bv)}">♞</span></div>`,s.name,cfg.theme===i+4&&owns(s.id)?'مستعمل ✓':owns(s.id)?'استعمال':PRICE[s.id]+' 💎')).join('')}</div>`;
+    $('[data-go]',el).onclick=()=>go('home');
+    $('#charge',el).onclick=()=>modal(`<h2>شحن المجوهرات</h2><p style="white-space:pre-wrap">${esc(payInfo||'تواصل مع المدير لمعرفة الباقات وطريقة الدفع.')}</p><p class="label">المجوهرات للزينة فقط ولا تُستبدل بمال. تصلك بعد تأكد المدير من الدفع.</p><button class="btn primary" data-do="msg">مراسلة المدير</button><button class="link" data-do="no">إغلاق</button>`,{msg:()=>go('support'),no(){}});
+    $$('[data-item]',el).forEach(b=>b.onclick=()=>busy(b,async()=>{
+      const id=b.dataset.item;
+      if(!owns(id)&&!await buy(id))return;
+      if(id[0]==='a'){profile={...profile,crest:id};saveProfile()}
+      else{cfg.theme=4+SKINS.findIndex(s=>s.id===id);saveCfg()}
+      if(screenName==='shop')draw();
+    }));
+  };
+  draw();
+};
+
+/* ---------- مراسلة المدير ---------- */
+function needLogin(el,title){
+  if(user&&db)return false;
+  el.innerHTML=`${header(title)}<div class="card" style="text-align:center">سجّل الدخول أولًا</div><button class="btn primary" data-go="login">تسجيل الدخول</button>`;return true;
+}
+SCREENS.support=(el,other)=>{
+  if(needLogin(el,'مراسلة المدير'))return;
+  el.style.overflow='hidden';
+  const id=other?other.id:user.uid;
+  if(!other&&isBoss())return go('inbox');
+  el.innerHTML=header(other?esc(other.name):'مراسلة المدير',other?'inbox':'home');
+  offs.push(chatUI(el,db.ref('support/'+id),null,{images:true,sent:()=>{if(!other)db.ref('supportIndex/'+id).set({name:profile.name,at:now()}).catch(()=>{})}}));
+};
+SCREENS.inbox=el=>{
+  if(!isBoss())return go('home');
+  el.innerHTML=`${header('رسائل اللاعبين')}<div id="rows" style="display:grid;gap:8px"></div>`;
+  offs.push(listen(db.ref('supportIndex'),v=>{
+    const rows=list_(v).sort((a,b)=>b.at-a.at);
+    $('#rows',el).innerHTML=rows.length?rows.map(r=>`<button class="card item" data-id="${esc(r.id)}"><b style="flex:1">${esc(r.name)}</b><span class="label">${when(r.at)}</span></button>`).join(''):'<p class="sub">لا توجد رسائل</p>';
+    $$('[data-id]',el).forEach(b=>b.onclick=()=>go('support',rows.find(r=>r.id===b.dataset.id)));
+  }));
+};
+function chatUI(box,ref,onNew,opt={}){
+  const pics=opt.images||isBoss();
+  box.insertAdjacentHTML('beforeend',`<div class="log" aria-live="polite"></div><form class="send">${pics?'<button type="button" class="small pic" aria-label="إرسال صورة" style="min-width:48px">🖼️</button>':''}<input maxlength="200" placeholder="اكتب رسالة" aria-label="رسالة" autocomplete="off"><button class="btn primary">إرسال</button></form>`);
+  const log=$('.log',box),input=$('.send input',box);let lastKey=null,first=true;
+  const send=extra=>ref.push().set({f:user.uid,n:profile.name,at:now(),...extra}).then(()=>opt.sent&&opt.sent()).catch(()=>toast('تعذر إرسال الرسالة'));
+  $('.send',box).onsubmit=e=>{e.preventDefault();const t=input.value.trim();if(!t)return;input.value='';send({t})};
+  if(pics)$('.pic',box).onclick=()=>pickImage(img=>send({t:'',img}));
+  return listen(ref.limitToLast(opt.names?50:40),v=>{
+    const list=Object.entries(v||{}).map(([k,m])=>({...m,k})).sort((a,b)=>a.at-b.at);
+    const canDel=isBoss()||(opt.names&&isAdmin);
+    log.innerHTML=list.length?list.map(m=>{const mine=m.f===user.uid;if(!mine&&muted.has(m.f))return'';
+      const code=!mine&&/^دعوة للعب · رمز الغرفة (\d{6})$/.exec(m.t),img=safeImg(m.img);
+      return `<div class="bubble ${mine?'me':''}" data-k="${esc(m.k)}">${opt.names&&!mine?`<div class="role">${esc(m.n||'لاعب')}${badge(m.f)}</div>`:''}${img?`<img src="${img}" alt="صورة" style="max-width:100%;border-radius:10px;display:block">`:''}${esc(m.t)}${code?`<br><button type="button" class="small" data-join="${code[1]}">انضم الآن</button>`:''}${canDel?' <button type="button" class="link" data-rm style="padding:0 4px">حذف</button>':''}</div>`}).join(''):'<p class="sub">لا رسائل بعد. ابدأ بالتحية</p>';
+    log.scrollTop=log.scrollHeight;
+    $$('[data-join]',log).forEach(b=>b.onclick=async()=>{if(!await joinRoom(b.dataset.join))toast('انتهت هذه الدعوة')});
+    $$('[data-rm]',log).forEach(b=>b.onclick=()=>attempt(ref.child(b.parentElement.dataset.k).remove(),'حُذفت'));
+    if(opt.names)$$('.bubble:not(.me)',log).forEach(d=>d.onclick=e=>{if(e.target.closest('button'))return;const m=list.find(x=>x.k===d.dataset.k);if(m)report(m.f,m.n||'لاعب','الدردشة العامة\n'+m.t)});
+    const last=list[list.length-1];
+    if(onNew&&!first&&last&&last.k!==lastKey&&last.f!==user.uid)onNew(last);
+    lastKey=last&&last.k;first=false;
+  });
+}
+
+/* ---------- أدوات المالك ---------- */
+SCREENS.owner=el=>{
+  if(!isBoss())return go('home');
+  el.innerHTML=`${header('أدوات المالك')}
+  <button class="btn ghost" data-go="inbox">رسائل اللاعبين</button>
+  <form class="card" id="grant" style="display:grid;gap:10px"><h3>إرسال مجوهرات 💎</h3><input id="who" dir="ltr" placeholder="اسم المستخدم أو البريد" required><input id="n" type="number" min="1" max="1000000" placeholder="العدد" required><button class="btn primary">إرسال</button></form>
+  <div class="card" style="display:grid;gap:10px"><h3>صورة الإعلان</h3><p class="label">نص الإعلان من لوحة التحكم، تبويب «التحكم».</p>${noticeImg?`<img src="${noticeImg}" alt="" style="max-width:100%;border-radius:12px">`:''}<button class="btn ghost" id="annPic">اختيار صورة</button>${noticeImg?'<button class="link" id="annDel">إزالة الصورة</button>':''}</div>
+  <form class="card" id="pay" style="display:grid;gap:10px"><h3>معلومات الشحن للاعبين</h3><textarea id="info" rows="5" maxlength="500" style="background:#0a0b0f;color:var(--ivory);border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit" placeholder="الباقات والأسعار وطريقة الدفع">${esc(payInfo)}</textarea><button class="btn ghost">حفظ</button></form>
+  <h3>سجل الإرسال</h3><div id="ledger" style="display:grid;gap:8px"></div>`;
+  $('#annPic',el).onclick=()=>pickImage(d=>attempt(db.ref('config/noticeImg').set(d),'نُشرت الصورة').then(ok=>{if(ok){noticeImg=d;go('owner')}}));
+  if($('#annDel',el))$('#annDel',el).onclick=()=>attempt(db.ref('config/noticeImg').remove(),'أزيلت').then(ok=>{if(ok){noticeImg='';go('owner')}});
+  $('#pay',el).onsubmit=e=>{e.preventDefault();attempt(db.ref('config/payInfo').set($('#info',el).value.trim()),'حُفظت')};
+  $('#grant',el).onsubmit=e=>{e.preventDefault();busy(e.submitter,async()=>{
+    const q=$('#who',el).value.trim().toLowerCase().replace(/^@/,''),n=Math.floor(+$('#n',el).value);if(!(n>0))return toast('العدد غير صحيح');
+    let id=q.includes('@')?null:await val('usernames/'+q.replace(/[.#$\[\]\/]/g,''));
+    if(!id&&q.includes('@')){const u=list_(await val('users')).find(u=>u.info&&String(u.info.email).toLowerCase()===q);id=u&&u.id}
+    if(!id)return toast('لم أجد هذا اللاعب');
+    const name=((await val('users/'+id+'/profile'))||{}).name||q;
+    sure(`إرسال ${n} 💎 إلى ${esc(name)}؟`,async()=>{
+      try{
+        const r=await db.ref(`wallet/${id}/granted`).transaction(v=>(v||0)+n);if(!r.committed)throw 0;
+        await db.ref('ledger').push().set({to:id,name,n,at:now()});toast('أُرسلت المجوهرات');if(screenName==='owner')go('owner');
+      }catch(x){toast('رفض الخادم العملية')}
+    });
+  })};
+  offs.push(listen(db.ref('ledger').limitToLast(50),v=>{
+    const rows=list_(v).sort((a,b)=>b.at-a.at);
+    $('#ledger',el).innerHTML=rows.length?rows.map(r=>`<div class="card item"><b style="flex:1">${esc(r.name)}</b><span>${esc(r.n)} 💎</span><span class="label">${when(r.at)}</span></div>`).join(''):'<p class="sub">لا توجد عمليات بعد</p>';
+  }));
+};
+
+/* ---------- الإشعارات ---------- */
+const canNotify=()=>cfg.notify&&'Notification' in window&&Notification.permission==='granted';
+function notify(title,body,open){
+  if(document.hidden){
+    if(canNotify()&&navigator.serviceWorker)navigator.serviceWorker.ready.then(r=>r.showNotification(title,{body,icon:'majlis-192.png',dir:'rtl',lang:'ar',tag:title})).catch(()=>{});
+    return;
+  }
+  sfx.select();
+  if(open&&screenName!=='game')modal(`<h2>${esc(title)}</h2><p>${esc(body)}</p><button class="btn primary" data-do="y">فتح</button><button class="link" data-do="n">لاحقًا</button>`,{y:open,n(){}});
+  else toast(title+': '+body);
+}
+function watchNew(ref,fn){
+  const since=now();
+  const q=ref.limitToLast(1),h=q.on('child_added',s=>{const m=s.val();if(m&&m.at>since-2000&&m.f!==user.uid)fn(m)},()=>{});
+  return ()=>q.off('child_added',h);
+}
+function extrasSession(){
+  const me=user.uid;
+  if(ownerId){store.set('ownerId',ownerId);staff.owner=ownerId}
+  quietListen('config/ownerPhoto',v=>{store.set('ownerPhoto',v||'');setOwnerPhoto(v)});
+  quietListen('config/noticeImg',v=>{const next=safeImg(v);if(next!==noticeImg){noticeImg=next;if(screenName==='home')go('home')}});
+  quietListen('config/payInfo',v=>payInfo=v||'');
+  quietListen('wallet/'+me,v=>{
+    wallet=v||{};const seen=store.get('granted:'+me,0),g=wallet.granted||0;
+    if(g>seen)toast('وصلتك '+(g-seen)+' 💎');store.set('granted:'+me,g);
+    if(skinLocked(cfg.theme)){cfg.theme=0;saveCfg()}
+    if(screenName==='home')go('home');
+  });
+  let pals=new Map();
+  quietListen('friends/'+me,v=>{
+    for(const [id,off] of pals)if(!v||!v[id]){off();pals.delete(id)}
+    for(const id of Object.keys(v||{}))if(!pals.has(id)){
+      const [a,b]=[me,id].sort();
+      pals.set(id,watchNew(db.ref(`chats/${a}/${b}`),m=>{
+        const code=/^دعوة للعب · رمز الغرفة (\d{6})$/.exec(m.t);
+        if(code)notify('دعوة للعب',(m.n||'صديقك')+' يتحداك',async()=>{if(!await joinRoom(code[1]))toast('انتهت هذه الدعوة')});
+        else if(screenName!=='chat')notify('رسالة من '+(m.n||'صديقك'),m.t||'صورة');
+      }));
+    }
+  });
+  sessionOffs.push(()=>{pals.forEach(off=>off());pals.clear()});
+  if(isBoss()){
+    db.ref('prices').set(PRICE).catch(()=>{});
+    const since=now(),q=db.ref('supportIndex'),h=q.on('value',s=>{for(const [id,r] of Object.entries(s.val()||{}))if(r.at>(store.get('inbox:'+id,since))){store.set('inbox:'+id,r.at);if(screenName!=='support')notify('رسالة من لاعب',r.name)}},()=>{});
+    sessionOffs.push(()=>q.off('value',h));
+    db.ref('lobby').orderByChild('at').endAt(now()-7*864e5).once('value').then(s=>s.forEach(c=>{if(c.val().img)c.ref.remove().catch(()=>{})})).catch(()=>{});
+    /* خسائر المالك تبقى في جهازه فقط */
+    db.ref(`users/${me}/history`).once('value').then(s=>{
+      const all=Object.values(s.val()||{}),lost=all.filter(x=>x.result==='loss');if(!lost.length)return;
+      const mine=history_(),have=new Set(mine.map(x=>x.id));
+      store.set('history:'+me,[...mine,...lost.filter(x=>!have.has(x.id))].sort((a,b)=>b.at-a.at).slice(0,100));
+      if(lost.every(x=>history_().some(y=>y.id===x.id)))lost.forEach(x=>db.ref(`users/${me}/history/${x.id}`).remove().catch(()=>{}));
+    }).catch(()=>{});
+  }else db.ref('supportIndex/'+me).once('value').then(s=>{if(s.exists())sessionOffs.push(watchNew(db.ref('support/'+me),m=>{if(screenName!=='support')notify('رسالة من المدير',m.t||'صورة',()=>go('support'))}))}).catch(()=>{});
+  if(screenName==='home')go('home');
+}
+const baseStart=startSession;
+startSession=async function(){await baseStart();extrasSession()};
+const baseStop=stopSession;
+stopSession=function(){const keep=staff.owner;baseStop();wallet={};staff.owner=keep||store.get('ownerId',null)};
+
+/* ---------- السجل: إخفاء خسائر المالك ---------- */
+record=function(entry){
+  const list=[entry,...history_()].slice(0,100);store.set('history:'+uid(),list);
+  if(user&&db&&!(entry.result==='loss'&&store.get('ownerId',null)===user.uid))db.ref(`users/${user.uid}/history/${entry.id}`).set(entry).catch(()=>{});
+};
+
+/* ---------- إعادة المباراة ---------- */
+async function rematch(g){
+  if(!db||!user||!g.code)return;
+  const ref=db.ref(`rooms/${g.code}/rematch`);
+  const join=async code=>{endSession();if(!await joinRoom(code)){toast('انتهت الدعوة');go('home')}};
+  try{
+    const old=(await ref.once('value')).val();
+    if(old&&old.by!==user.uid)return join(old.code);
+    const code=await makeRoom(g.tc.m?{m:g.tc.m,i:g.tc.i}:TIMES[0]);
+    const r=await ref.transaction(v=>v||{by:user.uid,code});
+    const won=r.snapshot.val();
+    if(won&&won.by!==user.uid){db.ref('rooms/'+code).remove();return join(won.code)}
+    hostWait(code);go('room',code);
+  }catch(e){toast('تعذر طلب الإعادة')}
+}
+function rematchAsk(g,r){
+  if(!r||r.by===user.uid||g.asked===r.code||!g.over)return;g.asked=r.code;
+  setTimeout(()=>{if(game===g&&screenName==='game')modal('<h2>إعادة التحدي؟</h2><p>خصمك يطلب مباراة جديدة.</p><button class="btn primary" data-do="y">قبول</button><button class="link" data-do="n">لا</button>',{y:()=>rematch(g),n(){}})},1200);
+}
+const QUICK=['أحسنت 👏','حظ أوفر 🍀','كش! ♚','فكّر جيدًا 🤔','بسرعة ⏳','مباراة رائعة 🤝'];
+
+/* ---------- الصفحة الرئيسية والملف والإعدادات ---------- */
+function photoButton(el){
+  if(!isBoss())return;
+  const c=$('.crest',el);if(!c)return;
+  const wrap=document.createElement('div');wrap.style.cssText='position:relative;flex:none;width:max-content;margin:'+(c.classList.contains('big')?'auto':'0');
+  c.replaceWith(wrap);wrap.append(c);
+  wrap.insertAdjacentHTML('beforeend','<button type="button" aria-label="تغيير الصورة" style="position:absolute;bottom:-6px;left:-6px;width:26px;height:26px;border-radius:50%;border:1px solid var(--gold);background:#14151c;font-size:14px">📷</button>');
+  $('button',wrap).onclick=()=>pickImage(d=>attempt(db.ref('config/ownerPhoto').set(d),'تغيّرت صورتك').then(ok=>{if(ok){store.set('ownerPhoto',d);setOwnerPhoto(d)}}),256,.8,true);
+}
+const baseHome=SCREENS.home;
+SCREENS.home=el=>{
+  baseHome(el);
+  el.style.overflowY='auto';
+  photoButton($('.top',el));
+  const grid=$('.grid',el);
+  grid.insertAdjacentHTML('beforebegin',`<div class="row" style="gap:8px"><button class="small" style="flex:1" data-go="shop">المتجر ${user?gemText():''} 💎</button><button class="small" style="flex:1" data-go="${isBoss()?'owner':'support'}">${isBoss()?'أدوات المالك':'مراسلة المدير'}</button></div>`);
+  if(!navigator.onLine)grid.insertAdjacentHTML('beforebegin','<button class="btn ghost" id="two">لاعبان على نفس الشاشة</button>');
+  if($('#two',el))$('#two',el).onclick=startLocal;
+  if(noticeImg)$('.top',el).insertAdjacentHTML('afterend',`<img src="${noticeImg}" alt="إعلان" style="width:100%;max-height:170px;object-fit:contain;border-radius:14px">`);
+};
+const baseProfile=SCREENS.profile;
+SCREENS.profile=el=>{baseProfile(el);photoButton($('.card',el))};
+const baseSettings=SCREENS.settings;
+SCREENS.settings=el=>{
+  baseSettings(el);
+  $('.card',el).insertAdjacentHTML('beforeend',`<div class="set"><span>إشعارات الرسائل والدعوات</span><button class="switch" id="ntf" role="switch" aria-label="الإشعارات" aria-checked="${!!canNotify()}"></button></div>`);
+  $('#ntf',el).onclick=async e=>{const b=e.currentTarget;
+    if(canNotify()){cfg.notify=false}
+    else{if(!('Notification' in window))return toast('جهازك لا يدعم الإشعارات');if(await Notification.requestPermission()!=='granted')return toast('اسمح بالإشعارات من إعدادات المتصفح');cfg.notify=true}
+    saveCfg();b.setAttribute('aria-checked',!!canNotify());
+  };
+  $$('[data-chips="theme"] .chip',el).forEach((b,i)=>{if(skinLocked(i)){b.textContent='🔒 '+b.textContent;b.onclick=()=>go('shop')}});
+};
+
+/* ---------- بلا إنترنت ---------- */
+function startLocal(){startGame({mode:'local',tc:TIMES[cfg.time]})}
+function offlinePrompt(){
+  if(screenName==='game'&&game&&['ai','local','replay'].includes(game.mode))return;
+  if(screenName==='game')return toast('انقطع الإنترنت');
+  modal('<h2>لا يوجد إنترنت</h2><p>يمكنك اللعب الآن على هذا الجهاز.</p><button class="btn primary" data-do="ai">ضد الكمبيوتر</button><button class="btn ghost" data-do="two">لاعبان على نفس الشاشة</button><button class="link" data-do="no">إلغاء</button>',
+    {ai:()=>startGame({mode:'ai',tc:TIMES[cfg.time]}),two:startLocal,no(){}});
+}
+addEventListener('offline',()=>{if(screenName==='home')go('home');offlinePrompt()});
+addEventListener('online',()=>{if(screenName==='home')go('home')});
+
+/* ---------- تخفيف الضغط على الخادم ---------- */
+let sleep=0;
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(sleep);if(!db)return;
+  if(!document.hidden)return db.goOnline();
+  sleep=setTimeout(()=>{if(!canNotify()&&screenName!=='game'&&!hosting)db.goOffline()},180000);
+});
 </script>
 </body>
 </html>
