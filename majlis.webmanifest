@@ -6,7 +6,7 @@
  "dir": "rtl",
  "start_url": "majlis.html",
  "scope": "./",
- "display": "standalone",
+ "display": "fullscreen",
  "background_color": "#0b0a09",
  "theme_color": "#0b0a09",
  "icons": [
